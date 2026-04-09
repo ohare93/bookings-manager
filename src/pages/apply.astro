@@ -1,0 +1,295 @@
+---
+import Layout from "../layouts/Layout.astro";
+---
+
+<Layout title="Apply Prices — Bookings Manager">
+  <a href="/" class="back">&larr; Back to prices</a>
+
+  <div id="loading">Loading price changes...</div>
+  <div id="no-changes" class="hidden">All prices are up to date. Nothing to change.</div>
+  <div id="error" class="hidden alert-error"></div>
+
+  <div id="stepper" class="hidden">
+    <div class="progress-bar">
+      <div class="progress-fill" id="progress-fill"></div>
+    </div>
+    <p class="progress-text" id="progress-text"></p>
+
+    <div class="step-card" id="step-card">
+      <div class="step-header">
+        <h2 id="step-label"></h2>
+        <span class="step-slug" id="step-slug"></span>
+      </div>
+
+      <div class="price-display">
+        <div class="price-col">
+          <span class="price-label">Current</span>
+          <span class="price-value" id="step-current"></span>
+        </div>
+        <div class="price-arrow">&rarr;</div>
+        <div class="price-col">
+          <span class="price-label">Target</span>
+          <span class="price-value target" id="step-target"></span>
+        </div>
+      </div>
+
+      <div class="step-actions">
+        <button class="btn-primary" id="open-btn">Open in Cal.com &amp; Copy Price</button>
+        <button class="btn-secondary" id="copy-btn">Copy Price Again</button>
+        <button class="btn-primary" id="next-btn">Done, Next &rarr;</button>
+      </div>
+
+      <div class="step-hint" id="step-hint">
+        Click "Open" to launch the event settings. The price is copied to your clipboard — paste it in the Stripe payment field and save.
+      </div>
+    </div>
+
+    <div id="done-card" class="hidden step-card">
+      <h2>All done!</h2>
+      <p id="done-summary"></p>
+      <a href="/" class="btn-primary" style="display:inline-block;text-decoration:none;margin-top:1rem;">Back to Dashboard</a>
+    </div>
+  </div>
+
+  <div id="skipped-section" class="hidden">
+    <h3>Skipped (no event in Cal.com)</h3>
+    <div id="skipped-list"></div>
+  </div>
+</Layout>
+
+<style>
+  .back {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.875rem;
+    display: inline-block;
+    margin-bottom: 1rem;
+  }
+  .back:hover { color: var(--accent); }
+
+  .progress-bar {
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    margin-bottom: 0.5rem;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 2px;
+    transition: width 0.3s;
+    width: 0%;
+  }
+  .progress-text {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    margin-bottom: 1rem;
+  }
+
+  .step-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.5rem;
+    margin-bottom: 1rem;
+  }
+  .step-header h2 { font-size: 1.25rem; }
+  .step-slug {
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    color: var(--text-muted);
+  }
+
+  .price-display {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    margin: 1.25rem 0;
+    padding: 1rem;
+    background: var(--bg);
+    border-radius: var(--radius);
+  }
+  .price-col { text-align: center; }
+  .price-label {
+    display: block;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 0.25rem;
+  }
+  .price-value {
+    font-family: var(--mono);
+    font-size: 1.5rem;
+    font-weight: 600;
+  }
+  .price-value.target { color: var(--accent); }
+  .price-arrow {
+    font-size: 1.5rem;
+    color: var(--text-muted);
+  }
+
+  .step-actions {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
+  #next-btn { margin-left: auto; }
+
+  .step-hint {
+    margin-top: 1rem;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    line-height: 1.5;
+  }
+
+  .alert-error {
+    padding: 0.75rem 1rem;
+    border-radius: var(--radius);
+    margin-bottom: 1rem;
+    font-size: 0.875rem;
+    background: color-mix(in srgb, var(--error) 15%, transparent);
+    border: 1px solid var(--error);
+    color: var(--error);
+  }
+
+  .hidden { display: none !important; }
+
+  .skipped-row {
+    font-size: 0.875rem;
+    color: var(--text-muted);
+    padding: 0.25rem 0;
+  }
+  .skipped-row code {
+    font-family: var(--mono);
+    font-size: 0.8rem;
+  }
+
+  #skipped-section { margin-top: 1rem; }
+  #skipped-section h3 {
+    font-size: 0.875rem;
+    color: var(--text-muted);
+    margin-bottom: 0.5rem;
+  }
+</style>
+
+<script>
+  interface PriceChange {
+    slug: string;
+    eventId: number | null;
+    label: string;
+    currency: string;
+    currentPrice: number;
+    targetPrice: number;
+    changed: boolean;
+    missing: boolean;
+    settingsUrl: string;
+  }
+
+  const $ = (id: string) => document.getElementById(id)!;
+
+  async function copyPrice(price: number): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(String(price));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function init() {
+    try {
+      const res = await fetch("/api/diff");
+      const data = await res.json();
+
+      if (data.error) {
+        $("loading").classList.add("hidden");
+        $("error").textContent = data.error;
+        $("error").classList.remove("hidden");
+        return;
+      }
+
+      const changes: PriceChange[] = data.changes;
+      const toApply = changes.filter((c) => c.changed && !c.missing);
+      const missing = changes.filter((c) => c.missing);
+
+      $("loading").classList.add("hidden");
+
+      if (missing.length > 0) {
+        $("skipped-section").classList.remove("hidden");
+        $("skipped-list").innerHTML = missing
+          .map((m) => `<div class="skipped-row"><code>${m.slug}</code> — not found in Cal.com</div>`)
+          .join("");
+      }
+
+      if (toApply.length === 0) {
+        $("no-changes").classList.remove("hidden");
+        return;
+      }
+
+      $("stepper").classList.remove("hidden");
+      let current = 0;
+
+      function showStep() {
+        const step = toApply[current];
+        const pct = (current / toApply.length) * 100;
+        ($("progress-fill") as HTMLElement).style.width = `${pct}%`;
+        $("progress-text").textContent = `Step ${current + 1} of ${toApply.length}`;
+
+        $("step-label").textContent = step.label;
+        $("step-slug").textContent = step.slug;
+        $("step-current").textContent = `${step.currentPrice} ${step.currency}`;
+        $("step-target").textContent = `${step.targetPrice} ${step.currency}`;
+
+        $("step-card").classList.remove("hidden");
+        $("done-card").classList.add("hidden");
+
+        $("step-hint").textContent =
+          'Click "Open" to launch the event settings. The price is copied to your clipboard \u2014 paste it in the Stripe payment field and save.';
+
+        const nextBtn = $("next-btn") as HTMLButtonElement;
+        nextBtn.textContent = current < toApply.length - 1 ? "Done, Next \u2192" : "Done, Finish \u2713";
+      }
+
+      $("open-btn").addEventListener("click", async () => {
+        const step = toApply[current];
+        const copied = await copyPrice(step.targetPrice);
+        window.open(step.settingsUrl, "_blank");
+
+        $("step-hint").textContent = copied
+          ? `\u2713 Opened Cal.com and copied ${step.targetPrice} to clipboard. Paste it in the price field and save.`
+          : `\u2713 Opened Cal.com. Manually enter ${step.targetPrice} in the price field and save.`;
+      });
+
+      $("copy-btn").addEventListener("click", async () => {
+        const step = toApply[current];
+        const copied = await copyPrice(step.targetPrice);
+        const btn = $("copy-btn") as HTMLButtonElement;
+        btn.textContent = copied ? "Copied!" : "Failed";
+        setTimeout(() => { btn.textContent = "Copy Price Again"; }, 1000);
+      });
+
+      $("next-btn").addEventListener("click", () => {
+        current++;
+        if (current >= toApply.length) {
+          $("step-card").classList.add("hidden");
+          $("done-card").classList.remove("hidden");
+          ($("progress-fill") as HTMLElement).style.width = "100%";
+          $("progress-text").textContent = `Done \u2014 ${toApply.length} price${toApply.length === 1 ? "" : "s"} updated`;
+          $("done-summary").textContent = `You updated ${toApply.length} event price${toApply.length === 1 ? "" : "s"} in Cal.com.`;
+        } else {
+          showStep();
+        }
+      });
+
+      showStep();
+    } catch {
+      $("loading").classList.add("hidden");
+      $("error").textContent = "Failed to load price data";
+      $("error").classList.remove("hidden");
+    }
+  }
+
+  init();
+</script>

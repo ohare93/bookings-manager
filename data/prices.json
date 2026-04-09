@@ -1,0 +1,14 @@
+{
+  "agentic-development-coaching-session-taster": {
+    "baseDkk": 330,
+    "overrides": {}
+  },
+  "agentic-development-coaching-session": {
+    "baseDkk": 2000,
+    "overrides": {}
+  },
+  "instant-agentic-development-coaching-session": {
+    "baseDkk": 2500,
+    "overrides": {}
+  }
+}

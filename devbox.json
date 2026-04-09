@@ -1,0 +1,14 @@
+{
+  "$schema":  "https://raw.githubusercontent.com/jetify-com/devbox/0.16.0/.schema/devbox.schema.json",
+  "packages": ["nodejs@22"],
+  "shell": {
+    "init_hook": [
+      "if [ -f \"$DEVBOX_PROJECT_ROOT/.env\" ]; then set -a; source \"$DEVBOX_PROJECT_ROOT/.env\"; set +a; fi"
+    ],
+    "scripts": {
+      "dev": "npm run dev",
+      "build": "npm run build",
+      "preview": "npm run preview"
+    }
+  }
+}

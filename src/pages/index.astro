@@ -1,0 +1,369 @@
+---
+import Layout from "../layouts/Layout.astro";
+import { EVENT_BASES, TARGET_CURRENCIES, loadConfig } from "../lib/config";
+import { fetchRates, convert } from "../lib/exchange";
+import { roundNice } from "../lib/rounding";
+
+const config = await loadConfig();
+
+let rates: Record<string, number> = {};
+let rateDate = "";
+let rateError = "";
+try {
+  const data = await fetchRates();
+  rates = data.rates;
+  rateDate = data.date;
+} catch (err) {
+  rateError = err instanceof Error ? err.message : "Failed to fetch rates";
+}
+
+// Build display data
+const events = EVENT_BASES.map(({ base, label, duration }) => {
+  const cfg = config[base];
+  const currencies = TARGET_CURRENCIES.map((cur) => {
+    const raw = cfg.baseDkk > 0 && rates[cur] ? convert(cfg.baseDkk, cur, rates) : 0;
+    const rounded = raw > 0 ? roundNice(raw) : 0;
+    const override = cfg.overrides[cur];
+    return { cur, raw, rounded, override, effective: override ?? rounded };
+  });
+  return { base, label, duration, baseDkk: cfg.baseDkk, currencies };
+});
+---
+
+<Layout title="Bookings Manager">
+  <div id="app">
+    {rateError && <div class="alert alert-error">Rate fetch failed: {rateError}</div>}
+
+    <div class="toolbar">
+      <div class="rate-info">
+        {rateDate && <span>ECB rates from <strong>{rateDate}</strong></span>}
+        <button class="btn-secondary" id="refresh-rates">Refresh Rates</button>
+      </div>
+      <div class="toolbar-actions">
+        <button class="btn-primary" id="save-btn">Save Config</button>
+        <a href="/apply" class="btn-primary" id="apply-btn" style="text-decoration:none;">Apply Manually</a>
+      </div>
+    </div>
+
+    {events.map(({ base, label, duration, baseDkk, currencies }) => (
+      <div class="event-card" data-base={base}>
+        <div class="event-header">
+          <div>
+            <h2>{label}</h2>
+            <span class="badge">{duration}</span>
+          </div>
+          <div class="base-price">
+            <label>
+              Base DKK
+              <input
+                type="number"
+                class="base-dkk-input"
+                data-base={base}
+                value={baseDkk || ""}
+                placeholder="0"
+                min="0"
+                step="1"
+              />
+            </label>
+          </div>
+        </div>
+
+        <table class="currency-table">
+          <thead>
+            <tr>
+              <th>Currency</th>
+              <th>Rate (1 DKK)</th>
+              <th>Calculated</th>
+              <th>Rounded</th>
+              <th>Override</th>
+              <th>Effective</th>
+            </tr>
+          </thead>
+          <tbody>
+            {currencies.map(({ cur, raw, rounded, override, effective }) => (
+              <tr data-currency={cur}>
+                <td class="cur-code">{cur.toUpperCase()}</td>
+                <td class="mono">{rates[cur]?.toFixed(4) ?? "—"}</td>
+                <td class="mono">{raw > 0 ? raw.toFixed(2) : "—"}</td>
+                <td class="mono">{rounded > 0 ? rounded : "—"}</td>
+                <td>
+                  <input
+                    type="number"
+                    class="override-input"
+                    data-base={base}
+                    data-currency={cur}
+                    value={override ?? ""}
+                    placeholder={rounded > 0 ? String(rounded) : "—"}
+                    min="0"
+                    step="1"
+                  />
+                </td>
+                <td class="mono effective">{effective > 0 ? effective : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ))}
+
+  </div>
+</Layout>
+
+<style>
+  .toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1.5rem;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+
+  .rate-info {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    color: var(--text-muted);
+    font-size: 0.875rem;
+  }
+
+  .toolbar-actions {
+    display: flex;
+    gap: 0.5rem;
+  }
+
+  .event-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.25rem;
+    margin-bottom: 1rem;
+  }
+
+  .event-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 1rem;
+    gap: 1rem;
+  }
+
+  .event-header h2 {
+    font-size: 1.125rem;
+    font-weight: 600;
+  }
+
+  .badge {
+    display: inline-block;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 0.125rem 0.5rem;
+    margin-top: 0.25rem;
+  }
+
+  .base-price label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .base-price input {
+    width: 140px;
+    font-size: 1.125rem;
+    text-align: right;
+  }
+
+  .currency-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+
+  .currency-table th {
+    text-align: left;
+    color: var(--text-muted);
+    font-weight: 500;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .currency-table td {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+
+  .currency-table tr:last-child td {
+    border-bottom: none;
+  }
+
+  .cur-code {
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  .mono {
+    font-family: var(--mono);
+  }
+
+  .effective {
+    font-weight: 600;
+  }
+
+  .override-input {
+    width: 100px;
+    text-align: right;
+  }
+
+  .alert {
+    padding: 0.75rem 1rem;
+    border-radius: var(--radius);
+    margin-bottom: 1rem;
+    font-size: 0.875rem;
+  }
+
+  .alert-error {
+    background: color-mix(in srgb, var(--error) 15%, transparent);
+    border: 1px solid var(--error);
+    color: var(--error);
+  }
+
+</style>
+
+<script>
+  // ─── State ───
+  // The page SSR-renders the initial state. JS handles save/sync interactions.
+
+  function getConfig() {
+    const config: Record<string, { baseDkk: number; overrides: Record<string, number> }> = {};
+
+    document.querySelectorAll<HTMLElement>(".event-card").forEach((card) => {
+      const base = card.dataset.base!;
+      const baseDkk =
+        Number(card.querySelector<HTMLInputElement>(".base-dkk-input")?.value) || 0;
+      const overrides: Record<string, number> = {};
+
+      card.querySelectorAll<HTMLInputElement>(".override-input").forEach((inp) => {
+        const val = Number(inp.value);
+        if (val > 0 && inp.dataset.currency) {
+          overrides[inp.dataset.currency] = val;
+        }
+      });
+
+      config[base] = { baseDkk, overrides };
+    });
+
+    return config;
+  }
+
+  // ─── Save ───
+
+  document.getElementById("save-btn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("save-btn") as HTMLButtonElement;
+    btn.disabled = true;
+    btn.textContent = "Saving...";
+    try {
+      const res = await fetch("/api/prices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(getConfig()),
+      });
+      if (!res.ok) throw new Error("Save failed");
+      btn.textContent = "Saved!";
+      setTimeout(() => {
+        btn.textContent = "Save Config";
+        btn.disabled = false;
+      }, 1500);
+    } catch {
+      btn.textContent = "Save Failed";
+      btn.disabled = false;
+    }
+  });
+
+  // ─── Apply Manually (save first, then navigate) ───
+
+  document.getElementById("apply-btn")?.addEventListener("click", async (e) => {
+    e.preventDefault();
+    const link = document.getElementById("apply-btn") as HTMLAnchorElement;
+    link.textContent = "Saving...";
+
+    await fetch("/api/prices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(getConfig()),
+    });
+
+    window.location.href = "/apply";
+  });
+
+  // ─── Refresh rates ───
+
+  document.getElementById("refresh-rates")?.addEventListener("click", () => {
+    window.location.reload();
+  });
+
+  // ─── Live recalculation ───
+
+  document.querySelectorAll<HTMLInputElement>(".base-dkk-input").forEach((input) => {
+    input.addEventListener("input", () => {
+      const base = input.dataset.base!;
+      const card = document.querySelector<HTMLElement>(`.event-card[data-base="${base}"]`)!;
+      const dkk = Number(input.value) || 0;
+
+      card.querySelectorAll<HTMLElement>("tbody tr").forEach((row) => {
+        const rateCell = row.querySelector<HTMLElement>("td:nth-child(2)");
+        const calcCell = row.querySelector<HTMLElement>("td:nth-child(3)");
+        const roundedCell = row.querySelector<HTMLElement>("td:nth-child(4)");
+        const overrideInput = row.querySelector<HTMLInputElement>(".override-input");
+        const effectiveCell = row.querySelector<HTMLElement>(".effective");
+
+        const rate = parseFloat(rateCell?.textContent ?? "0");
+        if (!rate || !dkk) {
+          if (calcCell) calcCell.textContent = "—";
+          if (roundedCell) roundedCell.textContent = "—";
+          if (effectiveCell) effectiveCell.textContent = "—";
+          return;
+        }
+
+        const raw = dkk * rate;
+        const rounded = roundNice(raw);
+        if (calcCell) calcCell.textContent = raw.toFixed(2);
+        if (roundedCell) roundedCell.textContent = String(rounded);
+
+        const override = Number(overrideInput?.value) || 0;
+        if (effectiveCell) effectiveCell.textContent = String(override > 0 ? override : rounded);
+
+        if (overrideInput) overrideInput.placeholder = String(rounded);
+      });
+    });
+  });
+
+  // Update effective column when override changes
+  document.querySelectorAll<HTMLInputElement>(".override-input").forEach((input) => {
+    input.addEventListener("input", () => {
+      const row = input.closest("tr")!;
+      const roundedCell = row.querySelector<HTMLElement>("td:nth-child(4)");
+      const effectiveCell = row.querySelector<HTMLElement>(".effective");
+      const override = Number(input.value) || 0;
+      const rounded = Number(roundedCell?.textContent) || 0;
+      if (effectiveCell) effectiveCell.textContent = String(override > 0 ? override : rounded);
+    });
+  });
+
+  // Rounding function (must match server)
+  function roundNice(value: number): number {
+    if (value < 100) return Math.round(value / 5) * 5;
+    if (value < 500) return Math.round(value / 25) * 25;
+    return Math.round(value / 50) * 50;
+  }
+</script>
