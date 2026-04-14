@@ -1,8 +1,9 @@
 /**
- * Cal.com API client.
+ * Cal.com API client (read-only).
  *
- * Uses the v2 team event-types endpoint to read and update pricing.
- * Prices are written via the metadata.apps.stripe object.
+ * Uses the v2 team event-types endpoint to read event pricing.
+ * Price writes are not supported by the Cal.com v2 API — the manual
+ * apply flow in /apply handles that via the browser UI.
  */
 
 const API_BASE = "https://api.cal.com";
@@ -78,60 +79,3 @@ export async function findManagedEvents(): Promise<Map<string, CalEventType>> {
   return map;
 }
 
-/** Result of a sync attempt for one event. */
-export interface SyncResult {
-  slug: string;
-  success: boolean;
-  error?: string;
-  previousPrice?: number;
-  newPrice?: number;
-}
-
-/**
- * Update the price of a Cal.com team event type via metadata.apps.stripe.
- *
- * Preserves existing stripe metadata (credentialId, refundPolicy, etc.)
- * and only updates price + currency.
- */
-export async function updateEventPrice(
-  event: CalEventType,
-  priceMinorUnits: number,
-  currency: string,
-): Promise<SyncResult> {
-  const existing = event.metadata?.apps?.stripe;
-
-  try {
-    await apiFetch(`/v2/teams/${TEAM_ID}/event-types/${event.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({
-        metadata: {
-          ...event.metadata,
-          apps: {
-            ...event.metadata?.apps,
-            stripe: {
-              ...existing,
-              price: priceMinorUnits,
-              currency: currency.toLowerCase(),
-              enabled: true,
-              paymentOption: existing?.paymentOption ?? "ON_BOOKING",
-            },
-          },
-        },
-      }),
-    });
-    return {
-      slug: event.slug,
-      success: true,
-      previousPrice: existing?.price,
-      newPrice: priceMinorUnits,
-    };
-  } catch (err) {
-    return {
-      slug: event.slug,
-      success: false,
-      error: err instanceof Error ? err.message : String(err),
-      previousPrice: existing?.price,
-      newPrice: priceMinorUnits,
-    };
-  }
-}
